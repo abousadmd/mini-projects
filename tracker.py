@@ -1,12 +1,12 @@
-"""Store and summarize expenses in a local SQLite database."""
+"""Store and summarize expenses in a local MySQL database."""
 
 import argparse
 import re
-import sqlite3
+import os
 from contextlib import closing
+from calendar import monthrange
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 
 def cents(value):
@@ -21,11 +21,11 @@ def cents(value):
 def iso_date(value):
     try:
         parsed = date.fromisoformat(value)
-        if parsed.isoformat() == value:
+        if parsed.year >= 1000 and parsed.isoformat() == value:
             return value
     except ValueError:
         pass
-    raise argparse.ArgumentTypeError("use a valid date in YYYY-MM-DD format")
+    raise argparse.ArgumentTypeError("use a valid date in YYYY-MM-DD format (years 1000–9999)")
 
 
 def iso_month(value):
@@ -44,9 +44,13 @@ def display_amount(minor):
     return f"{minor // 100}.{minor % 100:02d}"
 
 
+def month_bounds(month):
+    year, number = map(int, month.split("-"))
+    return (date(year, number, 1), date(year, number, monthrange(year, number)[1]))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", type=Path, default=Path("expenses.sqlite3"))
     commands = parser.add_subparsers(dest="command", required=True)
     add = commands.add_parser("add", help="record an expense")
     add.add_argument("amount", type=cents)
@@ -58,42 +62,75 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        with closing(sqlite3.connect(args.db)) as db, db:
-            db.execute(
+        import mysql.connector
+    except ImportError:
+        parser.exit(1, "Install the MySQL driver with python -m pip install -r requirements.txt.\n")
+
+    user = os.getenv("EXPENSE_DB_USER")
+    database = os.getenv("EXPENSE_DB_NAME")
+    if not user or not database:
+        parser.exit(1, "Set EXPENSE_DB_USER and EXPENSE_DB_NAME before running the tracker.\n")
+    socket = os.getenv("EXPENSE_DB_SOCKET")
+    try:
+        port = int(os.getenv("EXPENSE_DB_PORT", "3306"))
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        parser.exit(1, "EXPENSE_DB_PORT must be between 1 and 65535.\n")
+    transport = {"unix_socket": socket} if socket else {"host": "127.0.0.1", "port": port}
+    try:
+        with closing(mysql.connector.connect(
+            database=database,
+            user=user,
+            password=os.getenv("EXPENSE_DB_PASSWORD", ""),
+            charset="utf8mb4",
+            use_pure=True,
+            connection_timeout=4,
+            **transport,
+        )) as db, closing(db.cursor()) as cursor:
+            cursor.execute(
                 "CREATE TABLE IF NOT EXISTS expenses ("
-                "id INTEGER PRIMARY KEY, spent_on TEXT NOT NULL, "
-                "category TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0))"
+                "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, "
+                "spent_on DATE NOT NULL, "
+                "category VARCHAR(40) COLLATE utf8mb4_0900_bin NOT NULL, "
+                "amount BIGINT NOT NULL CHECK (amount > 0), "
+                "INDEX expenses_by_date (spent_on)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
             )
             if args.command == "add":
-                db.execute(
-                    "INSERT INTO expenses (spent_on, category, amount) VALUES (?, ?, ?)",
+                cursor.execute(
+                    "INSERT INTO expenses (spent_on, category, amount) VALUES (%s, %s, %s)",
                     (args.date, args.category, args.amount),
                 )
                 db.commit()
                 print(f"Saved {display_amount(args.amount)} under {args.category}")
                 return 0
 
-            where, params = (" WHERE substr(spent_on, 1, 7) = ?", (args.month,)) if args.month else ("", ())
+            where, params = (
+                (" WHERE spent_on BETWEEN %s AND %s", month_bounds(args.month))
+                if args.month else ("", ())
+            )
             if args.command == "list":
-                rows = db.execute(
+                cursor.execute(
                     "SELECT spent_on, category, amount FROM expenses"
                     + where + " ORDER BY spent_on DESC, id DESC", params
-                ).fetchall()
+                )
+                rows = cursor.fetchall()
                 for day, label, amount in rows:
                     print(f"{day} | {label} | {display_amount(amount)}")
             else:
-                rows = db.execute(
+                cursor.execute(
                     "SELECT category, SUM(amount) FROM expenses"
                     + where + " GROUP BY category ORDER BY category", params
-                ).fetchall()
+                )
+                rows = [(label, int(amount)) for label, amount in cursor.fetchall()]
                 for label, amount in rows:
                     print(f"{label}: {display_amount(amount)}")
                 print(f"Total: {display_amount(sum(amount for _, amount in rows))}")
             if not rows:
                 print("No expenses found.")
             return 0
-    except sqlite3.Error as exc:
-        parser.exit(1, f"Database error: {exc}\n")
+    except mysql.connector.Error as exc:
+        parser.exit(1, f"MySQL operation failed (error {exc.errno}). Check local connection settings and permissions.\n")
 
 
 if __name__ == "__main__":
