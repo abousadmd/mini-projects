@@ -1,6 +1,7 @@
 """Store and summarize expenses in a local MySQL database."""
 
 import argparse
+import csv
 import re
 import os
 from contextlib import closing
@@ -49,6 +50,22 @@ def month_bounds(month):
     return (date(year, number, 1), date(year, number, monthrange(year, number)[1]))
 
 
+def spreadsheet_category(label):
+    # A category is user input, so prevent spreadsheet formula evaluation.
+    if label.startswith(("=", "+", "-", "@", "\t", "\r", "\n", "＝", "＋", "－", "＠")):
+        return "'" + label
+    return label
+
+
+def export_csv(rows, output):
+    # Refuse to overwrite an existing file. BOM helps Excel recognize UTF-8.
+    with open(output, "x", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("date", "category", "amount"))
+        for day, label, amount in rows:
+            writer.writerow((day, spreadsheet_category(label), display_amount(amount)))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -59,6 +76,9 @@ def main(argv=None):
     for name in ("list", "summary"):
         command = commands.add_parser(name)
         command.add_argument("--month", type=iso_month)
+    export = commands.add_parser("export", help="save expenses as a new CSV file")
+    export.add_argument("--month", type=iso_month)
+    export.add_argument("--output", required=True)
     args = parser.parse_args(argv)
 
     try:
@@ -109,12 +129,21 @@ def main(argv=None):
                 (" WHERE spent_on BETWEEN %s AND %s", month_bounds(args.month))
                 if args.month else ("", ())
             )
-            if args.command == "list":
+            if args.command in ("list", "export"):
                 cursor.execute(
                     "SELECT spent_on, category, amount FROM expenses"
                     + where + " ORDER BY spent_on DESC, id DESC", params
                 )
                 rows = cursor.fetchall()
+                if args.command == "export":
+                    try:
+                        export_csv(rows, args.output)
+                    except FileExistsError:
+                        parser.exit(1, "Output file already exists; choose a new name.\n")
+                    except (OSError, UnicodeError):
+                        parser.exit(1, "Could not finish CSV export. Check the output path and permissions.\n")
+                    print(f"Exported {len(rows)} expenses.")
+                    return 0
                 for day, label, amount in rows:
                     print(f"{day} | {label} | {display_amount(amount)}")
             else:

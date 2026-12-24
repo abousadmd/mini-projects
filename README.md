@@ -1,6 +1,6 @@
 # Python expense tracker
 
-A command-line app for recording expenses and summarizing them by month. This version uses a local MySQL database. Amounts stay in integer cents.
+A command-line app for recording expenses and summarizing and exporting them by month. This version uses a local MySQL database. Amounts stay in integer cents.
 
 ## Set up
 
@@ -25,9 +25,12 @@ python tracker.py add 12.50 groceries --date 2026-01-12
 python tracker.py add 4.25 transport --date 2026-01-13
 python tracker.py list --month 2026-01
 python tracker.py summary --month 2026-01
+python tracker.py export --month 2026-01 --output january.csv
 ```
 
 The example total is **16.75**. The date defaults to today. Omit `--month` to see all records. Dates from `1000-01-01` to `9999-12-31` are supported. The tracker assumes one currency and does not convert currencies.
+
+The CSV has date, category and amount columns. Open it in Excel or import it into another spreadsheet. It uses UTF-8 with a BOM, keeps two decimal places and guards formula-like categories with a leading apostrophe. Exporting refuses to overwrite an existing file; an empty result still includes the header.
 
 The old `--db` file option is no longer used. Existing SQLite files are not read, modified or imported. Keep a copy if you used the old version.
 
@@ -35,4 +38,4 @@ The old `--db` file option is no longer used. Existing SQLite files are not read
 
 Run `python -m unittest -v`. To include the MySQL test, set `EXPENSE_TEST_DB_NAME` to a new, disposable database named `expense_test_<suffix>`. Use a test user with permission to create, read and insert in that database. The test writes five synthetic expenses and leaves them there; drop that disposable database when finished. Without this setting, the MySQL test is skipped.
 
-Verified with Python 3.13.17, MySQL Community Server 8.4.13, and Connector/Python 26.10.0. All three tests passed, including the real database test; the December total persisted after a server restart.
+Verified with Python 3.13.17, MySQL Community Server 8.4.13, and Connector/Python 26.10.0. The MySQL migration passed all three original tests, including a server restart. The CSV tests use synthetic rows and a mocked connector to exercise the existing read query; they do not require MySQL.
