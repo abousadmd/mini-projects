@@ -1,6 +1,6 @@
 # Python expense tracker
 
-A command-line app for recording expenses and summarizing and exporting them by month. This version uses a local MySQL database. Amounts stay in integer cents.
+Record expenses in the command line, export CSV reports, and browse them in a local web page. This version uses a local MySQL database. Amounts stay in integer cents.
 
 ## Set up
 
@@ -34,8 +34,20 @@ The CSV has date, category and amount columns. Open it in Excel or import it int
 
 The old `--db` file option is no longer used. Existing SQLite files are not read, modified or imported. Keep a copy if you used the old version.
 
+## Local web view
+
+After adding an expense through the CLI (or running `python tracker.py list` to initialize the table), leave the same database settings in your shell and run:
+
+```sh
+python web.py
+```
+
+Open http://127.0.0.1:8765/ and filter by month or category. The view is read-only and shows the most recent 200 matching expenses, with a total of the displayed rows. It does not change the database schema. Stop it with Ctrl+C. This is a local development server, not a public or multi-user service.
+
 ## Tests
 
 Run `python -m unittest -v`. To include the MySQL test, set `EXPENSE_TEST_DB_NAME` to a new, disposable database named `expense_test_<suffix>`. Use a test user with permission to create, read and insert in that database. The test writes five synthetic expenses and leaves them there; drop that disposable database when finished. Without this setting, the MySQL test is skipped.
 
 Verified with Python 3.13.17, MySQL Community Server 8.4.13, and Connector/Python 26.10.0. The MySQL migration passed all three original tests, including a server restart. The CSV tests use synthetic rows and a mocked connector to exercise the existing read query; they do not require MySQL.
+
+The web tests exercise the WSGI routes, validation, escaping, totals and parameterized MySQL query using synthetic data and a mocked connector. They do not test a live MySQL connection.
