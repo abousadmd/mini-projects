@@ -42,7 +42,7 @@ After adding an expense through the CLI (or running `python tracker.py list` to 
 python web.py
 ```
 
-Open http://127.0.0.1:8765/ and filter by month or category. The view is read-only and shows the most recent 200 matching expenses, with a total of the displayed rows. It does not change the database schema. Stop it with Ctrl+C. This is a local development server, not a public or multi-user service.
+Open http://127.0.0.1:8765/ and filter by month or category. The view is read-only and shows the most recent 200 matching expenses, with a total of the displayed rows and a category breakdown sorted by spending. Both totals cover only the displayed rows. It does not change the database schema. Stop it with Ctrl+C. This is a local development server, not a public or multi-user service.
 
 ## Tests
 

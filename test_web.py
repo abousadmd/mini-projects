@@ -66,6 +66,24 @@ class WebTests(unittest.TestCase):
         self.assertIn("2.00", result["body"])
         self.assertNotIn("2.01", result["body"])
 
+    def test_category_breakdown_sorts_and_keeps_exact_cents(self):
+        day = date(2026, 12, 1)
+        result = self.request(Mock(return_value=[(day, "food", 10), (day, "food", 20), (day, "<other>", 15)]))
+        section = result["body"].split('aria-label="Shown category totals"')[1]
+        self.assertIn("0.30", section)
+        self.assertIn("0.15", section)
+        self.assertLess(section.index("food"), section.index("&lt;other&gt;"))
+        self.assertNotIn("<other>", section)
+
+    def test_category_breakdown_matches_only_visible_rows(self):
+        day = date(2026, 12, 1)
+        rows = [(day, "food", 1)] * 200 + [(day, "excluded", 999)]
+        result = self.request(Mock(return_value=rows))
+        section = result["body"].split('aria-label="Shown category totals"')[1]
+        self.assertIn("2.00", section)
+        self.assertNotIn("excluded", section)
+        self.assertNotIn('aria-label="Shown category totals"', self.request(Mock(return_value=[]))["body"])
+
     def test_mysql_read_is_parameterized_and_never_writes(self):
         mysql = types.ModuleType("mysql")
         connector = types.ModuleType("mysql.connector")

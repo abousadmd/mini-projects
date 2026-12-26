@@ -66,6 +66,19 @@ def page(month, category, rows=(), error=""):
     )
     if not body:
         body = "<tr><td colspan='3'>No expenses found.</td></tr>"
+    by_category = {}
+    for _, label, amount in visible:
+        by_category[label] = by_category.get(label, 0) + int(amount)
+    breakdown = "".join(
+        f"<tr><td>{escape(label)}</td><td class='amount'>{display_amount(cents)}</td></tr>"
+        for label, cents in sorted(by_category.items(), key=lambda item: (-item[1], item[0]))
+    )
+    category_table = (
+        '<section aria-label="Shown category totals"><h2>Shown category totals</h2>'
+        '<table><thead><tr><th scope="col">Category</th>'
+        '<th scope="col" class="amount">Amount</th></tr></thead><tbody>'
+        + breakdown + '</tbody></table></section>'
+    ) if breakdown else ""
     notice = f"<p role='alert'>{escape(error)}</p>" if error else ""
     if len(rows) > LIMIT:
         notice += "<p>Showing the most recent 200 matches. Narrow the category to see fewer.</p>"
@@ -75,7 +88,7 @@ def page(month, category, rows=(), error=""):
 <div>Shown total<strong>{display_amount(total)}</strong></div></div>
 <table><thead><tr><th scope="col">Date</th><th scope="col">Category</th>
 <th scope="col" class="amount">Amount</th></tr></thead><tbody>{body}</tbody></table>
-</section>"""
+</section>{category_table}"""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
